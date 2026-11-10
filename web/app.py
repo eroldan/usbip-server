@@ -14,102 +14,82 @@ import usbids
 app = Flask(__name__)
 app.secret_key = 'your_secret_key'  # Needed for flash messages
 
+RULES_PATH = os.path.join(os.path.dirname(__file__), '..', 'auto_usbids.txt')
+
+
+def _load_rules_content():
+    if os.path.exists(RULES_PATH):
+        with open(RULES_PATH, 'r', encoding='utf-8') as f:
+            return f.read()
+    return ''
+
+
+def _exported_devices_text():
+    try:
+        lines = subprocess.check_output(['usbip', 'list', '--remote', 'localhost'], text=True).splitlines()
+        return '\n'.join(lines[3:])
+    except Exception as e:
+        return f"Error: {e}"
+
+
+def _flash_bind_result(verb_ok, verb_fail, busid, name, ok, message):
+    verb = verb_ok if ok else verb_fail
+    flash(f"{verb} {busid} ({name or busid}): {message}", 'success' if ok else 'danger')
+
 
 @app.route("/", methods=["GET", "POST"])
 def home():
-    file_path = os.path.join(os.path.dirname(__file__), '..', 'auto_usbids.txt')
-    content = ''
-    output_lines = []
-    data_cmd = ['/opt/usbip-server/ls_usbids.py']
+    content = _load_rules_content()
 
     if request.method == 'POST':
-        # Save action (only when Save button is pressed)
-        if 'editor' in request.form and 'save' in request.form:
+        if 'save' in request.form:
             content = request.form.get('editor', '')
-            with open(file_path, 'w', encoding='utf-8') as f:
+            with open(RULES_PATH, 'w', encoding='utf-8') as f:
                 f.write(content)
             flash('File saved successfully!', 'success')
-            # Re-run data_cmd for fresh output
-            try:
-                output_lines = subprocess.check_output(data_cmd, text=True).splitlines()
-            except Exception as e:
-                output_lines = [f"Error: {e}"]
-        # Bind every plugged-in device that currently matches a saved rule
+
         elif 'apply_now' in request.form:
-            if os.path.exists(file_path):
-                with open(file_path, 'r', encoding='utf-8') as f:
-                    content = f.read()
-                patterns = usbids.load_patterns(file_path)
-            else:
-                patterns = []
+            patterns = usbids.load_patterns(RULES_PATH) if os.path.exists(RULES_PATH) else []
             results = usbids.bind_matching(usbids.list_devices(), patterns)
             if not results:
                 flash('No plugged-in device currently matches the rules.', 'info')
             for r in results:
-                verb = 'Bound' if r['ok'] else 'Failed to bind'
-                flash(f"{verb} {r['busid']} ({r['name'] or r['busid']}): {r['message']}",
-                      'success' if r['ok'] else 'danger')
-            try:
-                output_lines = subprocess.check_output(data_cmd, text=True).splitlines()
-            except Exception as e:
-                output_lines = [f"Error: {e}"]
-        # Update data_cmd output
-        elif 'update_data' in request.form:
-            if os.path.exists(file_path):
-                with open(file_path, 'r', encoding='utf-8') as f:
-                    content = f.read()
-            try:
-                output_lines = subprocess.check_output(data_cmd, text=True).splitlines()
-            except Exception as e:
-                output_lines = [f"Error: {e}"]
-        # Add line to editor (append, do not remove from data)
+                _flash_bind_result('Bound', 'Failed to bind', r['busid'], r['name'], r['ok'], r['message'])
+
         elif 'add_line' in request.form:
-            add_line = request.form.get('add_line')
+            busid = request.form.get('add_busid', '')
             content = request.form.get('editor', '')
-            # Ensure content ends with a single newline before appending
-            if content and not content.endswith('\n'):
-                content += '\n'
-            elif not content:
-                content = ''
-            content += ' '.join(add_line.split()[6:])  #+ '\n'
-            content = content.rstrip('\n') + '\n'  # Ensure only one newline at the end
-            # Always update output_lines for UI refresh
-            print(f"Adding line raw: {add_line}")
-            print(f"content: {content}")
-            try:
-                output_lines = subprocess.check_output(data_cmd, text=True).splitlines()
-            except Exception as e:
-                output_lines = [f"Error: {e}"]
-        else:
-            # Fallback: just reload
-            if os.path.exists(file_path):
-                with open(file_path, 'r', encoding='utf-8') as f:
-                    content = f.read()
-            try:
-                output_lines = subprocess.check_output(data_cmd, text=True).splitlines()
-            except Exception as e:
-                output_lines = [f"Error: {e}"]
-    else:
-        # GET: load file and data_cmd output
-        if os.path.exists(file_path):
-            with open(file_path, 'r', encoding='utf-8') as f:
-                content = f.read()
-        try:
-            output_lines = subprocess.check_output(data_cmd, text=True).splitlines()
-        except Exception as e:
-            output_lines = [f"Error: {e}"]
+            dev = usbids.find_device(usbids.list_devices(), busid)
+            if dev is None:
+                flash(f'Unknown device {busid} (unplugged?)', 'danger')
+            elif not dev['name']:
+                flash(f"Device {busid} has no name reported by lsusb; add a rule manually.", 'danger')
+            else:
+                if content and not content.endswith('\n'):
+                    content += '\n'
+                content += dev['name']
+                content = content.rstrip('\n') + '\n'
+                flash(f"Added rule for {dev['name']}", 'success')
 
-    # Join output lines for hidden field
-    output_lines_str = '\n'.join(output_lines)
+        elif 'bind_device' in request.form or 'unbind_device' in request.form:
+            busid = request.form.get('busid', '')
+            dev = usbids.find_device(usbids.list_devices(), busid)
+            if dev is None:
+                flash(f'Unknown device {busid} (unplugged?)', 'danger')
+            elif 'bind_device' in request.form:
+                ok, message = usbids.bind(dev['busid'])
+                _flash_bind_result('Bound', 'Failed to bind', dev['busid'], dev['name'], ok, message)
+            else:
+                ok, message = usbids.unbind(dev['busid'])
+                _flash_bind_result('Unbound', 'Failed to unbind', dev['busid'], dev['name'], ok, message)
 
-    # Get output for the right panel
-    try:
-        right_panel_output = '\n'.join(subprocess.check_output(['usbip', 'list', '--remote', 'localhost'], text=True).splitlines()[3:])
-    except Exception as e:
-        right_panel_output = f"Error: {e}"
+        # 'update_data' (Refresh) and anything else falls through to a fresh render below
 
-    return render_template('home.html', content=content, output_lines=output_lines, output_lines_str=output_lines_str, right_panel_output=right_panel_output)
+    devices = usbids.list_devices()
+    right_panel_output = _exported_devices_text()
 
+    return render_template('home.html', content=content, devices=devices,
+                            right_panel_output=right_panel_output)
 
 
 if __name__ == "__main__":

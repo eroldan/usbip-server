@@ -35,3 +35,31 @@
     font-size: 1.1em;
     font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
 }
+
+.device-table td {
+    padding: 2px 6px;
+}
+
+.inline-form {
+    display: inline;
+}
+
+.badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: #ddd;
+    font-size: 0.85em;
+}
+
+.badge.bound {
+    background: #c8e6c9;
+}
+
+.flashes .danger {
+    color: #a00;
+}
+
+.flashes .success {
+    color: #060;
+}
