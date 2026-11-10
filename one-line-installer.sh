@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="https://github.com/eroldan/test1.git"
+REPO="https://github.com/eroldan/usbip-server.git"
 
 echo "[INFO] Detecting distribution..."
 

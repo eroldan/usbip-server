@@ -1,5 +1,5 @@
 # TL;DR Install
-curl https://raw.githubusercontent.com/eroldan/test1/refs/heads/main/one-line-installer.sh | bash
+curl https://raw.githubusercontent.com/eroldan/usbip-server/main/one-line-installer.sh | bash
 
 # Introduction
 The repository contains an Ansible [playbook](playbook.yaml) that installs the required usbip tools for your Linux distribution, deploys the bundled web tool (see screenshot) and set up systemd services. The [`one-line-installer.sh`](one-line-installer.sh) script provides a quick way to set up Ansible and run the playbook locally. You can also use the Ansible playbook directly if you prefer.
