@@ -25,6 +25,7 @@
                 <textarea name="editor" rows="20" cols="80">{{ content|e }}</textarea><br>
                 <input type="hidden" name="output_lines" value="{{ output_lines_str|e }}">
                 <button type="submit" name="save">Save</button>
+                <button type="submit" name="apply_now" title="Bind every plugged-in device that currently matches a saved rule, without replugging or rebooting">Apply rules now</button>
             </form>
         </td><td width="50%" valign="top">
         <h1>Plugged in devices</h1>

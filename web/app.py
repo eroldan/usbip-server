@@ -1,6 +1,14 @@
 from flask import Flask, render_template, request, redirect, url_for, flash
 import os
 import subprocess
+import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+for _candidate in ('/opt/usbip-server', os.path.normpath(os.path.join(_HERE, '..', 'templates'))):
+    if os.path.isdir(_candidate) and _candidate not in sys.path:
+        sys.path.insert(0, _candidate)
+
+import usbids
 
 
 app = Flask(__name__)
@@ -22,6 +30,25 @@ def home():
                 f.write(content)
             flash('File saved successfully!', 'success')
             # Re-run data_cmd for fresh output
+            try:
+                output_lines = subprocess.check_output(data_cmd, text=True).splitlines()
+            except Exception as e:
+                output_lines = [f"Error: {e}"]
+        # Bind every plugged-in device that currently matches a saved rule
+        elif 'apply_now' in request.form:
+            if os.path.exists(file_path):
+                with open(file_path, 'r', encoding='utf-8') as f:
+                    content = f.read()
+                patterns = usbids.load_patterns(file_path)
+            else:
+                patterns = []
+            results = usbids.bind_matching(usbids.list_devices(), patterns)
+            if not results:
+                flash('No plugged-in device currently matches the rules.', 'info')
+            for r in results:
+                verb = 'Bound' if r['ok'] else 'Failed to bind'
+                flash(f"{verb} {r['busid']} ({r['name'] or r['busid']}): {r['message']}",
+                      'success' if r['ok'] else 'danger')
             try:
                 output_lines = subprocess.check_output(data_cmd, text=True).splitlines()
             except Exception as e:
