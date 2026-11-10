@@ -66,6 +66,7 @@
         dest: "/opt/usbip-server/{{ item }}"
         mode: '0755'
       loop:
+        - usbids.py
         - ls_usbids.py
         - bind_usbids.py
         - autobind-job.sh
