@@ -1,5 +1,7 @@
 {% extends 'base.html' %}
 
+{% macro info(id) %}<span class="info" tabindex="0" role="button" aria-label="What is this?" aria-describedby="{{ id }}"><span aria-hidden="true">i</span></span><span class="info-tip" id="{{ id }}" role="tooltip">{{ caller() }}</span>{% endmacro %}
+
 {% block topbar_actions %}
             <form method="post">
                 <button type="submit" name="update_data" class="btn btn-ghost" title="Reload device lists">&#x21bb; Refresh</button>
@@ -21,40 +23,78 @@
             <section class="card">
                 <div class="card-head">
                     <h1>Auto-export rules</h1>
-                    <span class="hint">glob patterns &middot; one per line &middot; <code>#</code> comments</span>
+                    {% call info('tip-rules') %}Devices whose name matches a rule are exported automatically when plugged in, and at boot. Rules are case-insensitive globs (<code>*</code> any text, <code>?</code> one character) matched against the name <code>lsusb</code> reports; the number on each rule is how many plugged-in devices it matches right now. Changes are saved immediately. <b>Apply rules now</b> also binds matching devices that are already plugged in.{% endcall %}
+                    <span class="count">{{ rules|length }}</span>
                 </div>
-                <form method="post" class="rules-form">
-                    <textarea name="editor" rows="18" spellcheck="false" aria-label="Auto-export rules">{{ content|e }}</textarea>
-                    <div class="actions">
-                        <button type="submit" name="save" class="btn btn-primary">Save</button>
-                        <button type="submit" name="apply_now" class="btn" title="Bind every plugged-in device that currently matches a saved rule, without replugging or rebooting">Apply rules now</button>
-                    </div>
+                {% if rules %}
+                <ul class="rule-list">
+                    {% for rule in rules %}
+                    <li class="rule">
+                        <form method="post" class="rule-form">
+                            <input type="hidden" name="line" value="{{ rule.line }}">
+                            <input type="hidden" name="original" value="{{ rule.pattern }}">
+                            <input type="text" name="pattern" class="rule-input" value="{{ rule.pattern }}" title="{{ rule.pattern }}" readonly required spellcheck="false" autocomplete="off" aria-label="Rule pattern">
+                            <span class="match-count{% if rule.matches %} has-matches{% endif %}" title="Plugged-in devices this rule matches right now">{{ rule.matches }}</span>
+                            <span class="rule-actions">
+                                <button type="submit" name="rule_edit" class="btn btn-sm btn-primary" data-role="save" hidden>Save</button>
+                                <button type="button" class="btn btn-sm btn-ghost" data-role="cancel" hidden>Cancel</button>
+                                <button type="button" class="btn btn-sm btn-ghost" data-role="edit">Edit</button>
+                                <button type="submit" name="rule_remove" class="btn btn-sm btn-danger" data-role="remove" formnovalidate>Remove</button>
+                            </span>
+                        </form>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <p class="empty">No rules yet. Add one below, or use <b>+ rule</b> on a plugged-in device.</p>
+                {% endif %}
+                <form method="post" class="rule-add">
+                    <input type="text" name="pattern" class="rule-input is-editable" placeholder="New rule, e.g. Microsoft* Xbox360 Controller" required spellcheck="false" autocomplete="off" aria-label="New rule pattern">
+                    <button type="submit" name="rule_add" class="btn btn-primary">Add</button>
                 </form>
+                <form method="post" class="actions">
+                    <button type="submit" name="apply_now" class="btn" title="Bind every plugged-in device that currently matches a rule, without replugging or rebooting">Apply rules now</button>
+                </form>
+                <script src="{{ url_for('static', filename='rules.js') }}"></script>
             </section>
 
             <section class="card">
                 <div class="card-head">
                     <h1>Plugged-in devices</h1>
-                    <span class="count">{{ devices|length }}</span>
+                    {% call info('tip-devices') %}USB devices connected to this server. <b>Bound</b> means exported over USB/IP for clients to attach; while bound, the server itself can't use it. <b>Bind</b>/<b>Unbind</b> act right away, regardless of rules. <b>+ rule</b> adds the device's name as an auto-export rule. Filter by regex over name, busid or VID:PID, or by type.{% endcall %}
+                    <span class="count" id="device-count">{{ devices|length }}</span>
                 </div>
                 {% if devices %}
-                <ul class="device-list">
+                {% set all_classes = devices|map(attribute='classes')|sum(start=[])|unique|sort %}
+                <div class="filters">
+                    <input type="search" id="device-filter" class="filter-input" placeholder="Filter by regex &mdash; name, busid or VID:PID" spellcheck="false" autocomplete="off" aria-label="Filter devices by regular expression">
+                    {% if all_classes %}
+                    <div class="chips" id="class-chips" role="group" aria-label="Filter by device type">
+                        {% for cls in all_classes %}
+                        <button type="button" class="chip" data-class="{{ cls }}" aria-pressed="false">{{ cls }}</button>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                </div>
+                <ul class="device-list" id="device-list">
                     {% for dev in devices %}
-                    <li class="device{% if dev.bound %} is-bound{% endif %}">
+                    <li class="device{% if dev.bound %} is-bound{% endif %}"
+                        data-search="{{ dev.name }} {{ dev.busid }} {{ dev.vidpid }}"
+                        data-classes="{{ dev.classes|join('|') }}">
                         <div class="device-info">
                             <div class="device-name{% if not dev.name %} is-unnamed{% endif %}">{{ dev.name if dev.name else '(no name reported)' }}</div>
                             <div class="device-meta">
                                 <span class="mono">{{ dev.busid }}</span>
                                 <span class="sep">&middot;</span>
                                 <span class="mono">{{ dev.vidpid }}</span>
+                                {% for cls in dev.classes %}<span class="tag">{{ cls }}</span>{% endfor %}
                             </div>
                         </div>
                         <span class="pill{% if dev.bound %} pill-on{% endif %}">{% if dev.bound %}bound{% else %}not bound{% endif %}</span>
                         <div class="device-actions">
                             <form method="post">
-                                <input type="hidden" name="add_busid" value="{{ dev.busid }}">
-                                <input type="hidden" name="editor" value="{{ content|e }}">
-                                <button type="submit" name="add_line" class="btn btn-sm btn-ghost" title="Add this device's name as an auto-export rule">+ rule</button>
+                                <input type="hidden" name="busid" value="{{ dev.busid }}">
+                                <button type="submit" name="rule_from_device" class="btn btn-sm btn-ghost" title="Add this device's name as an auto-export rule">+ rule</button>
                             </form>
                             <form method="post">
                                 <input type="hidden" name="busid" value="{{ dev.busid }}">
@@ -68,17 +108,29 @@
                     </li>
                     {% endfor %}
                 </ul>
+                <p class="empty" id="no-match" hidden>No device matches the filter.</p>
+                <script src="{{ url_for('static', filename='filter.js') }}"></script>
                 {% else %}
                 <p class="empty">No USB devices detected.</p>
                 {% endif %}
             </section>
 
-            <section class="card card-wide">
-                <div class="card-head">
-                    <h1>Exported over USB/IP</h1>
+            <details class="card card-wide debug-panel" id="raw-output">
+                <summary class="card-head">
+                    <h1>Raw usbip output <span class="debug-tag">debug</span></h1>
                     <span class="hint mono">usbip list --remote localhost</span>
-                </div>
+                </summary>
                 <pre class="terminal">{{ right_panel_output if right_panel_output.strip() else '(nothing exported)' }}</pre>
-            </section>
+            </details>
+            <script>
+                // Remember whether the debug panel was left open across reloads.
+                (function () {
+                    var d = document.getElementById('raw-output'), KEY = 'usbip-raw-output-open';
+                    try { d.open = localStorage.getItem(KEY) === '1'; } catch (e) {}
+                    d.addEventListener('toggle', function () {
+                        try { localStorage.setItem(KEY, d.open ? '1' : '0'); } catch (e) {}
+                    });
+                })();
+            </script>
         </div>
 {% endblock %}
