@@ -33,9 +33,19 @@
         - python3-flask
 
 
+# Tags, to run only part of the playbook with --tags:
+#   packages  distro packages (slow on low-end hosts)
+#   tools     usbids.py & CLI scripts, default rules file
+#   services  usbipd and usbip-autobind@ systemd units
+#   udev      udev rule that triggers autobind on plug-in
+#   web       web UI + the usbids.py it imports; restarts usbip-web
+#   firewall  open 3240/tcp and 5000/tcp when firewalld is running
+# e.g. after changing the web UI:  ansible-playbook ... --tags web
+
 # Required packages
   tasks:
     - name: Abort if distribution not supported
+      tags: always
       fail:
         msg: >
           Distribution {{ ansible_facts['distribution'] }} is not supported.
@@ -43,24 +53,28 @@
       when: ansible_facts['distribution'] not in required_packages
 
     - name: Enable EPEL repo on Rocky
+      tags: packages
       ansible.builtin.dnf:
         name: epel-release
         state: present
       when: ansible_facts['distribution'] == "Rocky"
 
     - name: Install usbip and other required packages
+      tags: packages
       package:
         name: "{{ required_packages[ansible_facts['distribution']] }}"
         state: present
 
 # Main files copy
     - name: Ensure /opt/usbip-server exists
+      tags: [tools, web]
       ansible.builtin.file:
         path: /opt/usbip-server
         state: directory
         mode: '0755'
 
     - name: Install tools into /opt
+      tags: [tools, web]
       ansible.builtin.copy:
         src: "templates/{{ item }}"
         dest: "/opt/usbip-server/{{ item }}"
@@ -72,6 +86,7 @@
         - autobind-job.sh
 
     - name: Install data into /opt
+      tags: tools
       ansible.builtin.copy:
         src: "templates/{{ item }}"
         dest: "/opt/usbip-server/{{ item }}"
@@ -82,6 +97,7 @@
 
 # Systemd services
     - name: place usbipd systemd service file
+      tags: services
       ansible.builtin.template:
         src: templates/usbipd.service
         dest: /etc/systemd/system/usbipd.service
@@ -89,6 +105,7 @@
       register: usbipd_unit
 
     - name: place usbip-autobind@ systemd service file
+      tags: services
       ansible.builtin.template:
         src: templates/usbip-autobind@.service
         dest: /etc/systemd/system/usbip-autobind@.service
@@ -96,10 +113,12 @@
       register: usbip_autobind_unit
 
     - name: Reload systemd
+      tags: services
       ansible.builtin.systemd:
         daemon_reload: yes
 
     - name: Enable and start usbipd
+      tags: services
       ansible.builtin.systemd:
         name: usbipd
         enabled: yes
@@ -107,6 +126,7 @@
 
 # udev rules
     - name: Deploy udev rule to trigger auto bind
+      tags: udev
       ansible.builtin.copy:
         dest: /etc/udev/rules.d/99-usbip.rules
         #content: 'ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", RUN+="/opt/usbip-server/autobind-job.sh"'
@@ -114,6 +134,7 @@
         content: 'ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", TAG+="systemd", ENV{SYSTEMD_WANTS}="usbip-autobind@%k.service"'
 
     - name: Reload udev rules
+      tags: udev
       ansible.builtin.command: udevadm control --reload-rules
       become: yes
 
@@ -128,6 +149,7 @@
         mode: '0755'
 
     - name: place usbipd-web systemd service
+      tags: web
       ansible.builtin.template:
         src: templates/usbip-web.service
         dest: /etc/systemd/system/usbip-web.service
@@ -135,6 +157,7 @@
       register: usbip_web_unit
 
     - name: Reload systemd if unit file changed
+      tags: web
       ansible.builtin.systemd:
         daemon_reload: yes
       when: usbip_web_unit.changed
