@@ -145,3 +145,22 @@
         name: usbip-web
         enabled: yes
         state: restarted
+
+# Firewall
+    - name: Gather service facts
+      tags: firewall
+      ansible.builtin.service_facts:
+
+    - name: Open usbipd (3240) and web UI (5000) ports in firewalld
+      tags: firewall
+      ansible.posix.firewalld:
+        port: "{{ item }}"
+        permanent: true
+        immediate: true
+        state: enabled
+      loop:
+        - 3240/tcp
+        - 5000/tcp
+      when:
+        - "'firewalld.service' in ansible_facts.services"
+        - ansible_facts.services['firewalld.service'].state == 'running'
