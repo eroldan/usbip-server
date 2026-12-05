@@ -11,6 +11,8 @@ The repository contains an Ansible [playbook](playbook.yaml) that installs the r
 curl https://raw.githubusercontent.com/eroldan/usbip-server/main/one-line-installer.sh | bash
 ```
 
+If your system uses firewalld (Fedora, Rocky, CentOS), the installer opens the two ports it needs: 3240 (USB/IP) and 5000 (web UI).
+
 # Requirements
 1. Linux distribution is Debian, Ubuntu, Raspbian, Fedora, Rocky, Centos. Other systemd based distributions can be added easily.
 
@@ -30,11 +32,14 @@ FiiO Electronics*
 ```
 http://yourserver:5000
 ```
-- Edit the rules in the text area and press **Save**.
-- Press **Apply rules now** after saving to immediately bind every currently plugged-in device that matches, without replugging it or rebooting.
-- Press **+** next to a plugged-in device to append its name as a new rule.
-- Each plugged-in device also shows whether it's currently bound (exported) and a **Bind**/**Unbind** button to export or stop exporting it on the spot, independently of the rules.
-- The bottom panel lists devices currently exported over USB/IP (`usbip list --remote localhost`).
+- **Auto-export rules**: each rule is its own row, with **Edit** (inline; Enter saves, Esc cancels) and **Remove**. Add a rule by hand at the bottom. Changes are saved right away to `/opt/usbip-server/auto_usbids.txt` (comments and blank lines in that file are kept). The number next to each rule is how many plugged-in devices it currently matches.
+- **Apply rules now** binds every currently plugged-in device that matches a rule, without replugging it or rebooting.
+- **Plugged-in devices** lists everything connected, with its busid, VID:PID, USB type (HID, Audio, Video, Storage, Hub, ...) and whether it's currently bound (exported).
+  - **Bind**/**Unbind** exports or stops exporting a device on the spot, independently of the rules.
+  - **+ rule** adds the device's name as a new rule.
+  - Filter the list with a regular expression (matched against name, busid and VID:PID) and/or by type. The filter is remembered across reloads.
+- **Raw usbip output (debug)**, collapsed at the bottom, shows what usbipd is exporting right now, as reported by `usbip list --remote localhost`.
+- Hover the **i** next to each panel title for a short explanation.
 
 # Security
 Not secure, by design, for a trusted LAN only:
