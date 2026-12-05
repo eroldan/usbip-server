@@ -1,17 +1,29 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
     <head>
         <meta charset="utf-8" />
-        <title>{% block title %}{% endblock %}</title>
-        <link rel="stylesheet" type="text/css" href="{{ url_for('static', filename='site.css')}}" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="color-scheme" content="dark" />
+        <title>{% block title %}usbip-server{% endblock %}</title>
+        <link rel="stylesheet" type="text/css" href="{{ url_for('static', filename='site.css') }}" />
     </head>
 
     <body>
-        <div>
+        <header class="topbar">
+            <div class="brand">
+                <span class="brand-mark" aria-hidden="true"></span>
+                <span class="brand-name">usbip<span class="brand-accent">/</span>server</span>
+            </div>
+            {% block topbar_actions %}{% endblock %}
+        </header>
+
+        <main class="container">
             {% block content %}
             {% endblock %}
-            <hr/>
-            <a href="https://github.com/eroldan/usbip-server">About</a>
-        </div>
+        </main>
+
+        <footer class="footer">
+            <a href="https://github.com/eroldan/usbip-server">github.com/eroldan/usbip-server</a>
+        </footer>
     </body>
 </html>

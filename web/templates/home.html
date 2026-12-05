@@ -1,59 +1,84 @@
 {% extends 'base.html' %}
 
+{% block topbar_actions %}
+            <form method="post">
+                <button type="submit" name="update_data" class="btn btn-ghost" title="Reload device lists">&#x21bb; Refresh</button>
+            </form>
+{% endblock %}
+
 {% block content %}
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% if messages %}
                 <ul class="flashes">
                 {% for category, message in messages %}
-                    <li class="{{ category }}">{{ message }}</li>
+                    <li class="flash flash-{{ category }}">{{ message }}</li>
                 {% endfor %}
                 </ul>
             {% endif %}
         {% endwith %}
-        <div>
-            Humble usbip tool
-            <form method="post">
-                <button type="submit" name="update_data">Refresh</button>
-            </form>
+
+        <div class="grid">
+            <section class="card">
+                <div class="card-head">
+                    <h1>Auto-export rules</h1>
+                    <span class="hint">glob patterns &middot; one per line &middot; <code>#</code> comments</span>
+                </div>
+                <form method="post" class="rules-form">
+                    <textarea name="editor" rows="18" spellcheck="false" aria-label="Auto-export rules">{{ content|e }}</textarea>
+                    <div class="actions">
+                        <button type="submit" name="save" class="btn btn-primary">Save</button>
+                        <button type="submit" name="apply_now" class="btn" title="Bind every plugged-in device that currently matches a saved rule, without replugging or rebooting">Apply rules now</button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <h1>Plugged-in devices</h1>
+                    <span class="count">{{ devices|length }}</span>
+                </div>
+                {% if devices %}
+                <ul class="device-list">
+                    {% for dev in devices %}
+                    <li class="device{% if dev.bound %} is-bound{% endif %}">
+                        <div class="device-info">
+                            <div class="device-name{% if not dev.name %} is-unnamed{% endif %}">{{ dev.name if dev.name else '(no name reported)' }}</div>
+                            <div class="device-meta">
+                                <span class="mono">{{ dev.busid }}</span>
+                                <span class="sep">&middot;</span>
+                                <span class="mono">{{ dev.vidpid }}</span>
+                            </div>
+                        </div>
+                        <span class="pill{% if dev.bound %} pill-on{% endif %}">{% if dev.bound %}bound{% else %}not bound{% endif %}</span>
+                        <div class="device-actions">
+                            <form method="post">
+                                <input type="hidden" name="add_busid" value="{{ dev.busid }}">
+                                <input type="hidden" name="editor" value="{{ content|e }}">
+                                <button type="submit" name="add_line" class="btn btn-sm btn-ghost" title="Add this device's name as an auto-export rule">+ rule</button>
+                            </form>
+                            <form method="post">
+                                <input type="hidden" name="busid" value="{{ dev.busid }}">
+                                {% if dev.bound %}
+                                    <button type="submit" name="unbind_device" class="btn btn-sm btn-danger" title="Stop exporting this device">Unbind</button>
+                                {% else %}
+                                    <button type="submit" name="bind_device" class="btn btn-sm btn-primary" title="Export this device now">Bind</button>
+                                {% endif %}
+                            </form>
+                        </div>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <p class="empty">No USB devices detected.</p>
+                {% endif %}
+            </section>
+
+            <section class="card card-wide">
+                <div class="card-head">
+                    <h1>Exported over USB/IP</h1>
+                    <span class="hint mono">usbip list --remote localhost</span>
+                </div>
+                <pre class="terminal">{{ right_panel_output if right_panel_output.strip() else '(nothing exported)' }}</pre>
+            </section>
         </div>
-
-        <table width="100%"><tr><td width="50%" valign="top">
-            <h1>Auto export rules</h1>
-            <form method="post">
-                <textarea name="editor" rows="20" cols="80">{{ content|e }}</textarea><br>
-                <button type="submit" name="save">Save</button>
-                <button type="submit" name="apply_now" title="Bind every plugged-in device that currently matches a saved rule, without replugging or rebooting">Apply rules now</button>
-            </form>
-        </td><td width="50%" valign="top">
-        <h1>Plugged in devices</h1>
-            <table class="device-table" width="100%">
-                {% for dev in devices %}
-                <tr>
-                    <td>{{ dev.busid }}</td>
-                    <td>{{ dev.vidpid }}</td>
-                    <td>{{ dev.name if dev.name else '(no name reported)' }}</td>
-                    <td>{% if dev.bound %}<span class="badge bound">bound</span>{% else %}<span class="badge">not bound</span>{% endif %}</td>
-                    <td>
-                        <form method="post" class="inline-form">
-                            <input type="hidden" name="add_busid" value="{{ dev.busid }}">
-                            <input type="hidden" name="editor" value="{{ content|e }}">
-                            <button type="submit" name="add_line" title="Add this device's name as an auto-export rule">+ rule</button>
-                        </form>
-                        <form method="post" class="inline-form">
-                            <input type="hidden" name="busid" value="{{ dev.busid }}">
-                            {% if dev.bound %}
-                                <button type="submit" name="unbind_device" title="Stop exporting this device">Unbind</button>
-                            {% else %}
-                                <button type="submit" name="bind_device" title="Export this device now">Bind</button>
-                            {% endif %}
-                        </form>
-                    </td>
-                </tr>
-                {% endfor %}
-            </table>
-        </td></tr></table>
-
-        <h1>Exported devices</h1>
-        <pre>{{ right_panel_output }}</pre>
-
 {% endblock %}
