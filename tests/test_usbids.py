@@ -16,7 +16,8 @@ class FakeAttrs:
 
 
 class FakeDevice:
-    def __init__(self, sys_name, busnum, devnum, vendor, product, driver=None):
+    def __init__(self, sys_name, busnum, devnum, vendor, product, driver=None,
+                 device_class='00', interface_classes=(), children=()):
         self.sys_name = sys_name
         self.driver = driver
         self.attributes = FakeAttrs({
@@ -24,7 +25,18 @@ class FakeDevice:
             'devnum': devnum,
             'idVendor': vendor,
             'idProduct': product,
+            'bDeviceClass': device_class,
         })
+        # Like pyudev, children includes every descendant: the device's own
+        # interfaces plus anything further down (e.g. devices behind a hub).
+        self.children = [FakeInterface(f"{sys_name}:1.{i}", cls)
+                         for i, cls in enumerate(interface_classes)] + list(children)
+
+
+class FakeInterface:
+    def __init__(self, sys_name, interface_class):
+        self.sys_name = sys_name
+        self.attributes = FakeAttrs({'bInterfaceClass': interface_class})
 
 
 class FakeContext:
@@ -77,11 +89,39 @@ def test_lsusb_names_handles_device_with_no_name(monkeypatch):
     assert names[(1, 3)] == ""
 
 
+def test_lsusb_names_strips_padded_descriptor_names(monkeypatch):
+    fake_output = "Bus 001 Device 004: ID 2109:2817 VIA Labs, Inc. USB2.0 Hub             \n"
+    monkeypatch.setattr(subprocess, 'check_output', lambda *a, **k: fake_output)
+    assert usbids._lsusb_names()[(1, 4)] == "VIA Labs, Inc. USB2.0 Hub"
+
+
+def test_device_classes_from_interfaces_deduplicated_and_sorted():
+    webcam = FakeDevice('1-3', 1, 4, '0d8c', '0014', device_class='ef',
+                        interface_classes=('0e', '0e', '01', '01', '03'))
+    assert usbids._device_classes(webcam) == ['Audio', 'HID', 'Video']
+
+
+def test_device_classes_ignores_interfaces_of_devices_behind_a_hub():
+    keyboard = FakeDevice('1-2.1', 1, 6, '046d', 'c534', interface_classes=('03',))
+    hub = FakeDevice('1-2', 1, 5, '2109', '2817', device_class='09',
+                     interface_classes=('09',), children=[keyboard] + keyboard.children)
+    assert usbids._device_classes(hub) == ['Hub']
+
+
+def test_device_classes_falls_back_to_device_class_and_unknown_codes():
+    no_interfaces = FakeDevice('1-4', 1, 7, 'aaaa', 'bbbb', device_class='08')
+    assert usbids._device_classes(no_interfaces) == ['Storage']
+    unknown = FakeDevice('1-5', 1, 8, 'aaaa', 'bbbb', interface_classes=('42',))
+    assert usbids._device_classes(unknown) == ['Other']
+    bare = FakeDevice('1-6', 1, 9, 'aaaa', 'bbbb')
+    assert usbids._device_classes(bare) == []
+
+
 def test_list_devices_reports_empty_name_and_bound_state(monkeypatch):
     fake_output = "Bus 002 Device 005: ID aaaa:bbbb\n"
     monkeypatch.setattr(subprocess, 'check_output', lambda *a, **k: fake_output)
     fake_devices = [
-        FakeDevice('2-1.1.3', 2, 5, 'aaaa', 'bbbb', driver='usbip-host'),
+        FakeDevice('2-1.1.3', 2, 5, 'aaaa', 'bbbb', driver='usbip-host', interface_classes=('03',)),
         FakeDevice('1-1.10', 1, 9, '0001', '0002', driver='usbhid'),
     ]
     monkeypatch.setattr(usbids.pyudev, 'Context', lambda: FakeContext(fake_devices))
@@ -93,6 +133,8 @@ def test_list_devices_reports_empty_name_and_bound_state(monkeypatch):
     assert by_busid['2-1.1.3']['bound'] is True
     assert by_busid['1-1.10']['bound'] is False
     assert by_busid['1-1.10']['vidpid'] == '0001:0002'
+    assert by_busid['2-1.1.3']['classes'] == ['HID']
+    assert by_busid['1-1.10']['classes'] == []
 
 
 def test_bind_treats_already_bound_as_success(monkeypatch):

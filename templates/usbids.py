@@ -35,17 +35,83 @@ def _lsusb_names():
             dev = int(parts[3].rstrip(':'))
         except ValueError:
             continue
-        name = parts[6] if len(parts) > 6 else ''
+        # Some descriptors are padded with trailing spaces; strip them so the
+        # name matches rules (which load_patterns() strips too).
+        name = parts[6].strip() if len(parts) > 6 else ''
         names[(bus, dev)] = name
     return names
+
+
+# USB base class codes -> coarse, human-friendly category labels.
+# https://www.usb.org/defined-class-codes
+CLASS_LABELS = {
+    0x01: 'Audio',
+    0x02: 'Comm',
+    0x03: 'HID',
+    0x05: 'Physical',
+    0x06: 'Imaging',
+    0x07: 'Printer',
+    0x08: 'Storage',
+    0x09: 'Hub',
+    0x0a: 'Comm',
+    0x0b: 'Smart card',
+    0x0d: 'Security',
+    0x0e: 'Video',
+    0x0f: 'Health',
+    0x10: 'Video',
+    0x11: 'Billboard',
+    0xdc: 'Diagnostic',
+    0xe0: 'Wireless',
+    0xfe: 'App specific',
+    0xff: 'Vendor',
+}
+
+# Device-level class codes meaning "look at the interfaces instead".
+_DEFER_TO_INTERFACES = (0x00, 0xef)
+
+
+def _class_label(raw):
+    """Map a raw class attribute (bytes like b'03') to a label, or None."""
+    if not raw:
+        return None
+    try:
+        code = int(raw.decode() if isinstance(raw, bytes) else raw, 16)
+    except ValueError:
+        return None
+    if code in _DEFER_TO_INTERFACES:
+        return None
+    return CLASS_LABELS.get(code, 'Other')
+
+
+def _device_classes(device):
+    """Return the sorted, de-duplicated category labels of a USB device.
+
+    Most devices declare their class per interface (bDeviceClass 00), and
+    composite devices have several (a webcam is typically Video + Audio),
+    so the interfaces' bInterfaceClass are collected. Interfaces are the
+    udev children whose sys_name is '<busid>:<config>.<interface>'.
+    """
+    labels = set()
+    prefix = device.sys_name + ':'
+    for child in device.children:
+        if child.sys_name.startswith(prefix):
+            label = _class_label(child.attributes.get('bInterfaceClass'))
+            if label:
+                labels.add(label)
+    if not labels:
+        label = _class_label(device.attributes.get('bDeviceClass'))
+        if label:
+            labels.add(label)
+    return sorted(labels)
 
 
 def list_devices():
     """Return currently attached USB devices as a list of dicts.
 
-    Each dict has: busid, busnum, devnum, vidpid, name, bound.
+    Each dict has: busid, busnum, devnum, vidpid, name, bound, classes.
     'name' is '' when lsusb reports no descriptor name. 'bound' is True
     when the device is currently bound to the usbip-host driver.
+    'classes' is a sorted list of category labels such as ['Audio', 'HID'].
     """
     context = pyudev.Context()
     lsusb_names = _lsusb_names()
@@ -66,6 +132,7 @@ def list_devices():
             'vidpid': f"{vendor_id}:{product_id}",
             'name': lsusb_names.get((busnum, devnum), ''),
             'bound': device.driver == 'usbip-host',
+            'classes': _device_classes(device),
         })
     return devices
 
